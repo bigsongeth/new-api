@@ -80,6 +80,57 @@ const Home = () => {
   const endpointItems = API_ENDPOINTS.map((e) => ({ value: e }));
   const [endpointIndex, setEndpointIndex] = useState(0);
   const isChinese = i18n.language.startsWith('zh');
+  const selectedEndpoint = endpointItems[endpointIndex]?.value || '';
+  const quickStartSteps = [
+    {
+      title: t('1. 获取令牌'),
+      description: t('进入控制台创建 API Key，后续请求统一通过 Bearer Token 鉴权。'),
+    },
+    {
+      title: t('2. 设置 Base URL'),
+      description: t('将客户端中的服务地址替换为当前首页展示的网关地址，无需逐个适配上游厂商。'),
+    },
+    {
+      title: t('3. 选择兼容端点'),
+      description: t('根据你的 SDK 或业务类型调用聊天、Responses、Embedding、图片或音频相关接口。'),
+    },
+  ];
+  const requestExamples = [
+    {
+      title: t('请求地址'),
+      value: `${serverAddress}${selectedEndpoint}`,
+    },
+    {
+      title: t('鉴权请求头'),
+      value: 'Authorization: Bearer sk-xxxxxxxx',
+    },
+    {
+      title: t('Content-Type'),
+      value: 'application/json',
+    },
+  ];
+  const curlExample = `curl ${serverAddress}/v1/chat/completions \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer sk-xxxxxxxx" \\
+  -d '{
+    "model": "gpt-4o-mini",
+    "messages": [
+      {"role": "user", "content": "你好，帮我介绍一下如何接入 New API"}
+    ]
+  }'`;
+  const jsExample = `import OpenAI from 'openai';
+
+const client = new OpenAI({
+  apiKey: 'sk-xxxxxxxx',
+  baseURL: '${serverAddress}/v1',
+});
+
+const response = await client.chat.completions.create({
+  model: 'gpt-4o-mini',
+  messages: [{ role: 'user', content: 'Hello!' }],
+});
+
+console.log(response.choices[0]?.message?.content);`;
 
   const displayHomePageContent = async () => {
     setHomePageContent(localStorage.getItem('home_page_content') || '');
@@ -224,7 +275,7 @@ const Home = () => {
                       {t('获取密钥')}
                     </Button>
                   </Link>
-                  {isDemoSiteMode && statusState?.status?.version ? (
+                  {isDemoSiteMode && statusState?.status?.version && (
                     <Button
                       size={isMobile ? 'default' : 'large'}
                       className='flex items-center !rounded-3xl px-6 py-2'
@@ -238,18 +289,101 @@ const Home = () => {
                     >
                       {statusState.status.version}
                     </Button>
-                  ) : (
-                    docsLink && (
-                      <Button
-                        size={isMobile ? 'default' : 'large'}
-                        className='flex items-center !rounded-3xl px-6 py-2'
-                        icon={<IconFile />}
-                        onClick={() => window.open(docsLink, '_blank')}
-                      >
-                        {t('文档')}
-                      </Button>
-                    )
                   )}
+                </div>
+
+                <div className='mt-10 md:mt-12 w-full max-w-6xl mx-auto text-left'>
+                  <div className='rounded-[28px] border border-semi-color-border bg-semi-color-bg-0/90 backdrop-blur px-5 py-6 md:px-8 md:py-8 shadow-sm'>
+                    <div className='flex flex-col gap-6'>
+                      <div className='flex flex-col gap-2 text-center md:text-left'>
+                        <Text className='!text-2xl md:!text-3xl font-semibold text-semi-color-text-0'>
+                          {t('快速接入')}
+                        </Text>
+                        <Text type='tertiary' className='!text-base md:!text-lg'>
+                          {t('把配置方法直接放在首页，用户复制即可开始调用。')}
+                        </Text>
+                      </div>
+
+                      <div className='grid grid-cols-1 md:grid-cols-3 gap-4'>
+                        {quickStartSteps.map((step) => (
+                          <div
+                            key={step.title}
+                            className='rounded-2xl border border-semi-color-border bg-semi-color-fill-0 px-5 py-5'
+                          >
+                            <Text className='!text-base md:!text-lg font-semibold text-semi-color-text-0'>
+                              {step.title}
+                            </Text>
+                            <p className='mt-2 mb-0 text-sm md:text-base text-semi-color-text-1 leading-6'>
+                              {step.description}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className='grid grid-cols-1 lg:grid-cols-[1.1fr_0.9fr] gap-4'>
+                        <div className='rounded-2xl border border-semi-color-border px-5 py-5'>
+                          <Text className='!text-lg font-semibold text-semi-color-text-0'>
+                            {t('核心配置')}
+                          </Text>
+                          <div className='mt-4 flex flex-col gap-3'>
+                            {requestExamples.map((item) => (
+                              <div
+                                key={item.title}
+                                className='rounded-2xl bg-semi-color-fill-0 px-4 py-4'
+                              >
+                                <Text type='tertiary' className='!text-xs md:!text-sm'>
+                                  {item.title}
+                                </Text>
+                                <pre className='mt-2 mb-0 whitespace-pre-wrap break-all text-sm md:text-[15px] leading-6 text-semi-color-text-0 font-mono'>
+                                  {item.value}
+                                </pre>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className='rounded-2xl border border-semi-color-border px-5 py-5'>
+                          <div className='flex items-center justify-between gap-3 flex-wrap'>
+                            <Text className='!text-lg font-semibold text-semi-color-text-0'>
+                              {t('常用端点')}
+                            </Text>
+                            <Text type='tertiary' className='!text-sm'>
+                              {t('首页顶部会自动轮播展示')}
+                            </Text>
+                          </div>
+                          <div className='mt-4 flex flex-wrap gap-2'>
+                            {API_ENDPOINTS.map((endpoint) => (
+                              <div
+                                key={endpoint}
+                                className={`rounded-full border px-3 py-1 text-sm ${selectedEndpoint === endpoint ? 'border-semi-color-primary bg-semi-color-primary-light-default text-semi-color-primary' : 'border-semi-color-border bg-semi-color-fill-0 text-semi-color-text-1'}`}
+                              >
+                                {endpoint}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className='grid grid-cols-1 xl:grid-cols-2 gap-4'>
+                        <div className='rounded-2xl border border-semi-color-border px-5 py-5'>
+                          <Text className='!text-lg font-semibold text-semi-color-text-0'>
+                            {t('Curl 示例')}
+                          </Text>
+                          <pre className='mt-4 mb-0 overflow-x-auto rounded-2xl bg-[#0f172a] px-4 py-4 text-[13px] md:text-sm leading-6 text-slate-100 font-mono'>
+                            {curlExample}
+                          </pre>
+                        </div>
+                        <div className='rounded-2xl border border-semi-color-border px-5 py-5'>
+                          <Text className='!text-lg font-semibold text-semi-color-text-0'>
+                            {t('OpenAI SDK 示例')}
+                          </Text>
+                          <pre className='mt-4 mb-0 overflow-x-auto rounded-2xl bg-[#111827] px-4 py-4 text-[13px] md:text-sm leading-6 text-emerald-50 font-mono'>
+                            {jsExample}
+                          </pre>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* 框架兼容性图标 */}
