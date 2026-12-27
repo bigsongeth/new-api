@@ -15,6 +15,9 @@ import (
 func SetRouter(router *gin.Engine, assets WebAssets) {
 	SetApiRouter(router)
 	SetDashboardRouter(router)
+	// Search has its own payload limits and does not use the model relay's
+	// content audit or decompression middleware.
+	setSongkeySearchRouter(router)
 	SetRelayRouter(router)
 	SetTaskPluginProtocolRouter(router)
 	SetVideoRouter(router)
