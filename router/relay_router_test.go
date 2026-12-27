@@ -2,9 +2,13 @@ package router
 
 import (
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,11 +16,82 @@ import (
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/pkg/searchrelay"
 	"github.com/QuantumNous/new-api/plugins"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSongkeySearchGateway(t *testing.T) {
+	setupRelayRouterTestDB(t)
+	require.NoError(t, i18n.Init())
+	t.Setenv("LOG_SQL_DSN", "")
+	require.NoError(t, model.InitLogDB())
+
+	makeToken := func(name string, expires int64) (int, *model.Token) {
+		user := model.User{Username: name, Status: common.UserStatusEnabled, Group: "default", Quota: 100}
+		require.NoError(t, model.DB.Create(&user).Error)
+		token := &model.Token{UserId: user.Id, Key: name, Status: common.TokenStatusEnabled, UnlimitedQuota: true, ExpiredTime: expires}
+		require.NoError(t, model.DB.Create(token).Error)
+		return user.Id, token
+	}
+	userID, token := makeToken("searchallowed", -1)
+	_, other := makeToken("searchdenied", -1)
+	_, expired := makeToken("searchexpired", 1)
+
+	// A Unix socket path has a shorter limit than Go's test-specific temp path.
+	dir, err := os.MkdirTemp("", "sks-")
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(dir)) })
+	socket := filepath.Join(dir, "s")
+	listener, err := net.Listen("unix", socket)
+	require.NoError(t, err)
+	requests := make(chan *http.Request, 2)
+	backend := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		requests <- r
+		_, _ = w.Write(body)
+	})}
+	finished := make(chan error, 1)
+	go func() { finished <- backend.Serve(listener) }()
+	t.Cleanup(func() {
+		assert.NoError(t, backend.Close())
+		assert.ErrorIs(t, <-finished, http.ErrServerClosed)
+	})
+
+	t.Setenv("SONGKEY_SEARCH_SOCKET", socket)
+	t.Setenv("SONGKEY_SEARCH_USER_IDS", strconv.Itoa(userID))
+	router := gin.New()
+	setSongkeySearchRouter(router)
+	call := func(path, bearer string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, path+"?unexpected=value", strings.NewReader(`{"query":"python"}`))
+		r.Header.Set("Authorization", bearer)
+		r.Header.Set("Cookie", "customer-session=private")
+		r.Header.Set(searchrelay.UserHeader, strconv.Itoa(userID+2))
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		return w
+	}
+	for _, path := range []string{searchrelay.HTTPPath, searchrelay.MCPPath} {
+		assert.Equal(t, http.StatusUnauthorized, call(path, "").Code)
+		assert.Equal(t, http.StatusUnauthorized, call(path, "Bearer invalid").Code)
+		assert.Equal(t, http.StatusUnauthorized, call(path, "Bearer sk-"+expired.Key).Code)
+		assert.Equal(t, http.StatusForbidden, call(path, "Bearer sk-"+other.Key).Code)
+		w := call(path, "Bearer sk-"+token.Key)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		actual := <-requests
+		assert.Equal(t, path, actual.URL.Path)
+		assert.Empty(t, actual.URL.RawQuery)
+		assert.Empty(t, actual.Header.Get("Authorization"))
+		assert.Empty(t, actual.Header.Get("Cookie"))
+		assert.Equal(t, strconv.Itoa(userID), actual.Header.Get(searchrelay.UserHeader))
+		assert.JSONEq(t, `{"query":"python"}`, w.Body.String())
+	}
+	require.NoError(t, model.DB.Model(token).Update("status", common.TokenStatusDisabled).Error)
+	assert.Equal(t, http.StatusUnauthorized, call(searchrelay.HTTPPath, "Bearer sk-"+token.Key).Code)
+	assert.Empty(t, requests)
+}
 
 func TestListModelsSupportsOpenAIAndGeminiAuthentication(t *testing.T) {
 	setupRelayRouterTestDB(t)
